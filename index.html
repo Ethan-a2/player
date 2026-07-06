@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>video player</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#24170f;color:#fff4e6;font-family:-apple-system,system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:0 20px 28px}
+h1{margin:24px 0 18px;font-size:20px;font-weight:500;color:#ffb86c}
+.players{width:min(1400px,96vw);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+.player{background:rgba(55,30,18,.76);border:1px solid #6b3f28;border-radius:14px;padding:14px;display:flex;flex-direction:column;min-width:0;transition:border-color .15s,box-shadow .15s}
+.player.active{border-color:#ff9f43;box-shadow:0 0 0 1px rgba(255,159,67,.34)}
+.player-header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px}
+h2{font-size:16px;font-weight:500;color:#ffd6a3}
+.file-info{font-size:12px;color:#b98964;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drop-zone{width:100%;min-height:150px;border:2px dashed #8a5838;border-radius:12px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:15px;color:#b98964;cursor:pointer;transition:all .2s;margin-bottom:12px;padding:14px}
+.drop-zone.hover{border-color:#ff9f43;background:rgba(255,159,67,.12);color:#ffd6a3}
+.drop-zone.loaded{min-height:54px;border-style:solid;background:rgba(255,184,108,.08);font-size:13px;color:#c99b75}
+.player-wrap{display:none;flex-direction:column;align-items:center;width:100%}
+.player-wrap.show{display:flex}
+canvas{width:100%;border-radius:8px;background:#120a06}
+.controls{display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap;justify-content:center;width:100%}
+button{background:#5a3522;border:1px solid #8a5838;color:#fff4e6;padding:6px 14px;border-radius:6px;cursor:pointer;font-size:14px;transition:background .15s;user-select:none}
+button:hover:not(:disabled){background:#75452b}
+button:active:not(:disabled){background:#ff9f43}
+button:disabled{opacity:.42;cursor:not-allowed}
+.frame-info{font-size:13px;color:#c99b75;min-width:100px;text-align:center}
+.slider{width:min(220px,100%);accent-color:#ff9f43}
+.fps-wrap{display:flex;align-items:center;gap:4px;font-size:13px;color:#c99b75}
+.fps-wrap input{width:54px;background:#5a3522;border:1px solid #8a5838;color:#fff4e6;padding:4px 6px;border-radius:4px;text-align:center}
+.status{font-size:13px;color:#ffb86c;margin-top:8px;min-height:20px;text-align:center}
+.sync-panel{width:min(760px,96vw);margin:18px auto 0;padding:14px;background:rgba(55,30,18,.9);border:1px solid #7a4a2f;border-radius:14px;display:flex;flex-direction:column;align-items:center;transition:border-color .15s,box-shadow .15s}
+.sync-panel.active{border-color:#ff9f43;box-shadow:0 0 0 1px rgba(255,159,67,.34)}
+.sync-title{font-size:14px;color:#ffd6a3;margin-bottom:2px}
+#sync-info{font-size:13px;color:#c99b75;min-width:220px;text-align:center}
+.key{font-size:11px;color:#9f6b48;margin-top:12px;text-align:center;line-height:1.7}
+@media (max-width:900px){
+  .players{grid-template-columns:1fr}
+  .sync-panel{width:min(680px,96vw)}
+}
+</style>
+</head>
+<body>
+
+<h1>video player</h1>
+
+<div class="players">
+  <section class="player" id="left-player" tabindex="0">
+    <div class="player-header">
+      <h2>左窗口</h2>
+      <div class="file-info" data-role="file-info">未加载</div>
+    </div>
+    <div class="drop-zone" data-role="drop-zone">
+      <span data-role="drop-text">拖入或点击选择左侧 Motion Photo JPG</span>
+      <input type="file" accept=".jpg,.jpeg,image/jpeg" style="display:none" data-role="file-input">
+    </div>
+    <div class="player-wrap" data-role="player-wrap">
+      <canvas data-role="canvas"></canvas>
+      <div class="status" data-role="status"></div>
+      <div class="controls">
+        <button data-action="first" title="第一帧 (Home)">⏮</button>
+        <button data-action="prev" title="上一帧 (←)">◀◀</button>
+        <button data-action="play" title="播放/暂停 (Space)">▶</button>
+        <button data-action="next" title="下一帧 (→)">▶▶</button>
+        <button data-action="last" title="最后一帧 (End)">⏭</button>
+        <span class="frame-info" data-role="frame-info">-</span>
+        <input class="slider" type="range" min="0" max="0" value="0" step="1" data-role="slider">
+        <div class="fps-wrap">FPS <input type="number" value="30" min="1" max="120" data-role="fps"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="player" id="right-player" tabindex="0">
+    <div class="player-header">
+      <h2>右窗口</h2>
+      <div class="file-info" data-role="file-info">未加载</div>
+    </div>
+    <div class="drop-zone" data-role="drop-zone">
+      <span data-role="drop-text">拖入或点击选择右侧 Motion Photo JPG</span>
+      <input type="file" accept=".jpg,.jpeg,image/jpeg" style="display:none" data-role="file-input">
+    </div>
+    <div class="player-wrap" data-role="player-wrap">
+      <canvas data-role="canvas"></canvas>
+      <div class="status" data-role="status"></div>
+      <div class="controls">
+        <button data-action="first" title="第一帧 (Home)">⏮</button>
+        <button data-action="prev" title="上一帧 (←)">◀◀</button>
+        <button data-action="play" title="播放/暂停 (Space)">▶</button>
+        <button data-action="next" title="下一帧 (→)">▶▶</button>
+        <button data-action="last" title="最后一帧 (End)">⏭</button>
+        <span class="frame-info" data-role="frame-info">-</span>
+        <input class="slider" type="range" min="0" max="0" value="0" step="1" data-role="slider">
+        <div class="fps-wrap">FPS <input type="number" value="30" min="1" max="120" data-role="fps"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="sync-panel" id="sync-panel" tabindex="0">
+  <div class="sync-title">同步控制</div>
+  <div class="controls">
+    <button data-sync-action="first" title="两个窗口回到第一帧">⏮</button>
+    <button data-sync-action="prev" title="两个窗口各自上一帧">◀◀</button>
+    <button id="sync-play" data-sync-action="play" title="两个窗口从各自当前帧播放/暂停">▶</button>
+    <button data-sync-action="next" title="两个窗口各自下一帧">▶▶</button>
+    <button data-sync-action="last" title="两个窗口跳到最后一帧">⏭</button>
+    <span id="sync-info">加载左/右视频后可同步控制</span>
+    <input class="slider" id="sync-slider" type="range" min="0" max="0" value="0" step="1" disabled>
+    <div class="fps-wrap">FPS <input type="number" id="sync-fps" value="30" min="1" max="120"></div>
+  </div>
+  <div class="key">左右窗口可停在不同帧；底部逐帧/播放会从各自当前帧同步推进，拖动底部进度条会跳到同一帧。</div>
+</div>
+
+<div class="key">快捷键控制当前高亮区域: 左/右窗口或同步控制条 | ← → 逐帧 | 空格 播放/暂停 | Home End 首尾帧</div>
+
+<script>
+const MAGIC = new Uint8Array([0x00,0x00,0x00,0x18,0x66,0x74,0x79,0x70,0x6D,0x70,0x34]);
+
+const players = [];
+let activePlayer = null;
+let activeScope = 'player';
+
+function normalizeFps(value) {
+  const fps = Number(value);
+  if (!Number.isFinite(fps)) return 30;
+  return Math.max(1, Math.min(120, Math.round(fps)));
+}
+
+function findMp4(buf) {
+  const u8 = new Uint8Array(buf);
+  for (let i = 0; i <= u8.length - MAGIC.length; i++) {
+    let ok = true;
+    for (let j = 0; j < MAGIC.length; j++) {
+      if (u8[i + j] !== MAGIC[j]) { ok = false; break; }
+    }
+    if (ok) return i;
+  }
+  return -1;
+}
+
+function setActivePlayer(player) {
+  activePlayer = player;
+  activeScope = 'player';
+  players.forEach(item => item.root.classList.toggle('active', item === player));
+  document.getElementById('sync-panel')?.classList.remove('active');
+}
+
+function createPlayer(root, label) {
+  const dropZone = root.querySelector('[data-role="drop-zone"]');
+  const dropText = root.querySelector('[data-role="drop-text"]');
+  const fileInput = root.querySelector('[data-role="file-input"]');
+  const fileInfo = root.querySelector('[data-role="file-info"]');
+  const playerWrap = root.querySelector('[data-role="player-wrap"]');
+  const canvas = root.querySelector('[data-role="canvas"]');
+  const ctx = canvas.getContext('2d');
+  const statusEl = root.querySelector('[data-role="status"]');
+  const btnPlay = root.querySelector('[data-action="play"]');
+  const frameInfoEl = root.querySelector('[data-role="frame-info"]');
+  const slider = root.querySelector('[data-role="slider"]');
+  const fpsInput = root.querySelector('[data-role="fps"]');
+
+  const player = {
+    root,
+    label,
+    dropZone,
+    dropText,
+    fileInput,
+    fileInfo,
+    playerWrap,
+    canvas,
+    ctx,
+    statusEl,
+    btnPlay,
+    frameInfoEl,
+    slider,
+    fpsInput,
+    video: null,
+    objectUrl: '',
+    totalFrames: 0,
+    currentFrame: 0,
+    playing: false,
+    animId: null,
+    duration: 0,
+    fps: normalizeFps(fpsInput.value),
+
+    isReady() {
+      return Boolean(this.video && this.totalFrames > 0);
+    },
+
+    handleFile(file) {
+      if (!file) return;
+      setActivePlayer(this);
+      this.stop();
+      this.statusEl.textContent = '解析中...';
+      const reader = new FileReader();
+      reader.onload = () => {
+        const offset = findMp4(reader.result);
+        if (offset === -1) { this.statusEl.textContent = '未找到嵌入视频'; return; }
+
+        const mp4Blob = new Blob([reader.result.slice(offset)], { type: 'video/mp4' });
+        const mp4Size = reader.result.byteLength - offset;
+
+        if (this.video) { this.video.remove(); }
+        if (this.objectUrl) { URL.revokeObjectURL(this.objectUrl); }
+
+        this.objectUrl = URL.createObjectURL(mp4Blob);
+        this.video = document.createElement('video');
+        this.video.muted = true;
+        this.video.playsInline = true;
+        this.video.preload = 'auto';
+        this.video.src = this.objectUrl;
+        this.video.addEventListener('loadedmetadata', () => this.onMeta(file, mp4Size));
+        this.video.addEventListener('loadeddata', () => this.drawCurrentFrame());
+        this.video.addEventListener('seeked', () => this.drawCurrentFrame());
+        this.video.load();
+      };
+      reader.readAsArrayBuffer(file);
+    },
+
+    onMeta(file, mp4Size) {
+      this.canvas.width = this.video.videoWidth;
+      this.canvas.height = this.video.videoHeight;
+      this.duration = this.video.duration;
+      this.fps = normalizeFps(this.fpsInput.value);
+      this.totalFrames = Math.max(1, Math.round(this.duration * this.fps));
+      this.currentFrame = 0;
+      this.slider.max = this.totalFrames - 1;
+      this.fileInfo.textContent = `${file.name} | 视频 ${(mp4Size / 1024).toFixed(0)}KB`;
+      this.dropText.textContent = `拖入或点击更换${this.label}视频`;
+      this.dropZone.classList.add('loaded');
+      this.playerWrap.classList.add('show');
+      this.updateStatus();
+      this.goToFrame(0);
+    },
+
+    updateStatus() {
+      if (!this.isReady()) return;
+      this.statusEl.textContent = `时长 ${this.duration.toFixed(2)}s | ${this.canvas.width}×${this.canvas.height} | ~${this.totalFrames} 帧`;
+    },
+
+    updateFrameInfo() {
+      if (!this.isReady()) {
+        this.frameInfoEl.textContent = '-';
+        this.slider.value = 0;
+        return;
+      }
+      this.frameInfoEl.textContent = `${this.currentFrame + 1} / ${this.totalFrames}`;
+      this.slider.max = this.totalFrames - 1;
+      this.slider.value = this.currentFrame;
+    },
+
+    drawCurrentFrame() {
+      if (!this.isReady() || this.video.readyState < 2) return;
+      this.ctx.drawImage(this.video, 0, 0);
+      this.updateFrameInfo();
+      updateSyncControls();
+    },
+
+    goToFrame(idx) {
+      if (!this.isReady()) return;
+      const nextFrame = Math.max(0, Math.min(idx, this.totalFrames - 1));
+      this.currentFrame = nextFrame;
+      this.updateFrameInfo();
+      this.video.currentTime = Math.min(this.duration, nextFrame / this.fps);
+      updateSyncControls();
+    },
+
+    first() {
+      this.stop();
+      this.goToFrame(0);
+    },
+
+    prev() {
+      this.stop();
+      this.goToFrame(this.currentFrame - 1);
+    },
+
+    next() {
+      this.stop();
+      this.goToFrame(this.currentFrame + 1);
+    },
+
+    last() {
+      this.stop();
+      this.goToFrame(this.totalFrames - 1);
+    },
+
+    toggle() {
+      if (this.playing) this.stop();
+      else this.play();
+    },
+
+    play() {
+      if (!this.isReady()) return;
+      if (this.playing) return;
+      if (this.currentFrame >= this.totalFrames - 1) this.goToFrame(0);
+      this.playing = true;
+      this.btnPlay.textContent = '⏸';
+      let last = performance.now();
+      const tick = now => {
+        if (!this.playing) return;
+        const interval = 1000 / this.fps;
+        if (now - last >= interval) {
+          last = now - ((now - last) % interval);
+          if (this.currentFrame + 1 >= this.totalFrames) {
+            this.goToFrame(this.totalFrames - 1);
+            this.stop();
+            return;
+          }
+          this.goToFrame(this.currentFrame + 1);
+        }
+        this.animId = requestAnimationFrame(tick);
+      };
+      this.animId = requestAnimationFrame(tick);
+      updateSyncControls();
+    },
+
+    stop() {
+      this.playing = false;
+      this.btnPlay.textContent = '▶';
+      if (this.animId) { cancelAnimationFrame(this.animId); this.animId = null; }
+      updateSyncControls();
+    },
+
+    setFps(value) {
+      const currentTime = this.isReady() ? this.currentFrame / this.fps : 0;
+      this.fps = normalizeFps(value);
+      this.fpsInput.value = this.fps;
+      if (!this.isReady()) return;
+      this.totalFrames = Math.max(1, Math.round(this.duration * this.fps));
+      this.slider.max = this.totalFrames - 1;
+      this.updateStatus();
+      this.goToFrame(Math.round(currentTime * this.fps));
+    }
+  };
+
+  root.addEventListener('click', () => setActivePlayer(player));
+  root.addEventListener('focusin', () => setActivePlayer(player));
+  dropZone.addEventListener('click', () => fileInput.click());
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('hover'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('hover'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('hover');
+    player.handleFile(e.dataTransfer.files[0]);
+  });
+  fileInput.addEventListener('change', e => {
+    player.handleFile(e.target.files[0]);
+    fileInput.value = '';
+  });
+  root.querySelector('[data-action="first"]').onclick = () => player.first();
+  root.querySelector('[data-action="prev"]').onclick = () => player.prev();
+  root.querySelector('[data-action="next"]').onclick = () => player.next();
+  root.querySelector('[data-action="last"]').onclick = () => player.last();
+  btnPlay.onclick = () => player.toggle();
+  slider.oninput = () => { player.stop(); player.goToFrame(+slider.value); };
+  fpsInput.onchange = () => player.setFps(fpsInput.value);
+
+  return player;
+}
+
+players.push(createPlayer(document.getElementById('left-player'), '左侧'));
+players.push(createPlayer(document.getElementById('right-player'), '右侧'));
+setActivePlayer(players[0]);
+
+const syncPlay = document.getElementById('sync-play');
+const syncSlider = document.getElementById('sync-slider');
+const syncFps = document.getElementById('sync-fps');
+const syncInfo = document.getElementById('sync-info');
+const syncPanel = document.getElementById('sync-panel');
+const syncButtons = Array.from(document.querySelectorAll('[data-sync-action]'));
+
+function setActiveSync() {
+  activeScope = 'sync';
+  players.forEach(player => player.root.classList.remove('active'));
+  syncPanel.classList.add('active');
+}
+
+function readyPlayers() {
+  return players.filter(player => player.isReady());
+}
+
+function formatSyncFrame(player) {
+  return `${player.label} ${player.currentFrame + 1}/${player.totalFrames}`;
+}
+
+function updateSyncControls() {
+  if (!syncPlay) return;
+  const ready = readyPlayers();
+  const hasReady = ready.length > 0;
+  const maxFrames = ready.reduce((max, player) => Math.max(max, player.totalFrames), 0);
+  const anyPlaying = ready.some(player => player.playing);
+  const currentFrame = hasReady ? Math.max(...ready.map(player => player.currentFrame)) : 0;
+
+  syncButtons.forEach(button => { button.disabled = !hasReady; });
+  syncSlider.disabled = !hasReady;
+  syncSlider.max = Math.max(0, maxFrames - 1);
+  syncSlider.value = Math.min(currentFrame, +syncSlider.max || 0);
+  syncPlay.textContent = anyPlaying ? '⏸' : '▶';
+  syncInfo.textContent = hasReady
+    ? `${ready.map(formatSyncFrame).join(' | ')} | 已加载 ${ready.length}/2`
+    : '加载左/右视频后可同步控制';
+}
+
+function syncEach(action) {
+  const ready = readyPlayers();
+  if (ready.length === 0) return;
+  ready.forEach(action);
+  updateSyncControls();
+}
+
+function syncFirst() {
+  syncEach(player => player.first());
+}
+
+function syncPrev() {
+  syncEach(player => {
+    player.stop();
+    player.goToFrame(player.currentFrame - 1);
+  });
+}
+
+function syncNext() {
+  syncEach(player => {
+    player.stop();
+    player.goToFrame(player.currentFrame + 1);
+  });
+}
+
+function syncLast() {
+  syncEach(player => player.last());
+}
+
+function syncToggle() {
+  const ready = readyPlayers();
+  if (ready.length === 0) return;
+  if (ready.some(player => player.playing)) ready.forEach(player => player.stop());
+  else ready.forEach(player => player.play());
+  updateSyncControls();
+}
+
+document.querySelector('[data-sync-action="first"]').onclick = syncFirst;
+document.querySelector('[data-sync-action="prev"]').onclick = syncPrev;
+document.querySelector('[data-sync-action="next"]').onclick = syncNext;
+document.querySelector('[data-sync-action="last"]').onclick = syncLast;
+syncPlay.onclick = syncToggle;
+syncSlider.oninput = () => {
+  const frame = Number(syncSlider.value);
+  syncEach(player => { player.stop(); player.goToFrame(frame); });
+};
+syncFps.onchange = () => {
+  const fps = normalizeFps(syncFps.value);
+  syncFps.value = fps;
+  players.forEach(player => player.setFps(fps));
+  updateSyncControls();
+};
+syncPanel.addEventListener('click', setActiveSync);
+syncPanel.addEventListener('focusin', setActiveSync);
+
+function runPlayerShortcut(key) {
+  if (!activePlayer || !activePlayer.isReady()) return false;
+  switch (key) {
+    case 'ArrowLeft': activePlayer.prev(); return true;
+    case 'ArrowRight': activePlayer.next(); return true;
+    case ' ': activePlayer.toggle(); return true;
+    case 'Home': activePlayer.first(); return true;
+    case 'End': activePlayer.last(); return true;
+    default: return false;
+  }
+}
+
+function runSyncShortcut(key) {
+  if (readyPlayers().length === 0) return false;
+  switch (key) {
+    case 'ArrowLeft': syncPrev(); return true;
+    case 'ArrowRight': syncNext(); return true;
+    case ' ': syncToggle(); return true;
+    case 'Home': syncFirst(); return true;
+    case 'End': syncLast(); return true;
+    default: return false;
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.target instanceof Element && e.target.closest('input,textarea,select')) return;
+  const handled = activeScope === 'sync' ? runSyncShortcut(e.key) : runPlayerShortcut(e.key);
+  if (handled) e.preventDefault();
+});
+
+updateSyncControls();
+</script>
+</body>
+</html>
